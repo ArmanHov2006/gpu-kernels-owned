@@ -1,0 +1,12 @@
+# compiled kernels
+hello
+*.out
+*.exe
+a.out
+
+# python / notebook noise
+__pycache__/
+.ipynb_checkpoints/
+
+# editor
+.DS_Store
