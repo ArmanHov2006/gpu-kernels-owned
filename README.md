@@ -11,7 +11,7 @@ The kernels are not the point. The point is the instrument: every kernel from pi
 | # | Piece | Question it answers | Status |
 |---|---|---|---|
 | 1 | Hello, thread | Where does my code physically run? | ✅ |
-| 2 | Vector add | How do I map N elements onto grid × block? | |
+| 2 | Vector add | How do I map N elements onto grid × block? | ✅ |
 | 3 | Naive matmul | What does one thread own? | |
 | 4 | Coalescing | Why did swapping two loop indices make it several times faster? | |
 | 5 | Tiled matmul | What is shared memory *for*? | |
@@ -44,6 +44,48 @@ Every index 0–7, exactly once. The order is scrambled because blocks are sched
 **What nearly went wrong.** The first version declared `int x;` without assigning it. `nvcc` emitted `warning #549-D: variable "x" is used before its value is set` — a *warning*, not an error. It would have compiled, run, and printed eight plausible-looking numbers read out of whatever was left in the register. Nothing would have crashed.
 
 That is the failure mode this whole repo is built against: GPU code returns garbage that looks like an answer. A compiler caught it this time. From piece 3 on, a CPU reference catches it instead.
+
+---
+
+## Piece 2 — Vector add
+
+[`piece-02-vecadd.ipynb`](piece-02-vecadd.ipynb) · Colab T4, Numba CUDA
+
+1000 elements, 256 threads per block, launched as 4 blocks — not 3. With 3 blocks there are only 768 workers, so elements 768–999 never get written. Nothing crashes and no error is raised; those elements simply keep whatever was already in that memory, and a check that only reads the first few looks perfect. Blocks come in fixed sizes and one cannot be split, so the only way to cover 1000 elements is to round up and accept the spares.
+
+4 × 256 = 1024 workers for 1000 elements. Each worker reads its own global index, checks the guard, and does one add:
+
+```python
+@cuda.jit
+def vecadd(a, b, out, n):
+  i = cuda.grid(1)
+  if i >= n:
+    return
+  out[i] = a[i] + b[i]
+```
+
+`cuda.grid(1)` is the whole mapping in one call — it returns `blockIdx.x * blockDim.x + threadIdx.x`, the worker's position across the entire grid rather than within its own block. The launch computes its block count with integer arithmetic, `blocks = (N + threads - 1) // threads`, which is ceiling division without a float in sight.
+
+The guard is `i >= n`, and it retires the 24 spare workers at indices 1000–1023. Without it, thread 1000 writes `c[1000]` — one past the end of the array. That is either an illegal-address error, which is the lucky outcome because it tells you, or a silent write into whatever allocation sits next on the card. Writing the guard as `i > n` produces exactly the same bug: `1000 > 1000` is false, so thread 1000 slips through. `n` is a count, so the last valid index is `n - 1`.
+
+**The check.** `np.array_equal(out, ref)` against a NumPy reference — all 1000 elements, not the first ten. Exact equality, `True`.
+
+Zero is the right bar here, and it will not be at piece 3. `c[i] = a[i] + b[i]` is a *single* addition: one rounding, nothing accumulated, no order to choose. Both machines round identically, so the results match bit for bit. That is identical error, not absence of error — the sum may still be unrepresentable, but both sides are wrong the same way. Piece 3 sums K products per output element, so K roundings happen in an order each implementation picks for itself, and the difference is nonzero by construction.
+
+**Copying, and the order it has to happen in.** Inputs cross to the device before the launch, the result comes back after. Printing the host array immediately after the launch prints zeros — the result is still sitting in device memory, and the launch is asynchronous so the kernel has not necessarily finished either. `copy_to_host()` is both the transfer and the wait.
+
+**What nearly went wrong.** The launch cell printed a warning and the answer was still correct:
+
+```
+NumbaPerformanceWarning: Grid size 4 will likely result in
+GPU under-utilization due to low occupancy.
+```
+
+Piece 1's near-miss was a *correctness* warning — an uninitialised variable that would have printed plausible garbage. This one is the other kind, and it is easier to ignore precisely because nothing is wrong with the output. A T4 has 40 SMs. This launch created 4 blocks, and a block never splits across SMs, so **36 of the 40 SMs had nothing to do.** The kernel was correct and the machine was 90% idle.
+
+That gap is the entire subject of pieces 7 and 8. "It worked" and "it used the hardware" are different claims, and only one of them is a number.
+
+**Why Numba and not CUDA C.** This piece was originally specified in CUDA C, and the C itself turned out to be the blocker — types in front of variables, manual `cudaMalloc`/`cudaMemcpy` bookkeeping, `printf` format strings — none of which is a GPU idea. Numba keeps every concept that matters identical: threads, blocks, grids, the global index, the guard, explicit device allocation, and copy-over/copy-back are all still here and still written by hand. What it removes is a language prerequisite that was costing time without teaching anything about the machine.
 
 ---
 
