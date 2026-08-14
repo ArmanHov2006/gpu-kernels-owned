@@ -13,7 +13,7 @@ The kernels are not the point. The point is the instrument: every kernel from pi
 | 1 | Hello, thread | Where does my code physically run? | ✅ |
 | 2 | Vector add | How do I map N elements onto grid × block? | ✅ |
 | 3 | Naive matmul | What does one thread own? | ✅ |
-| 4 | Coalescing | Why did swapping two loop indices make it several times faster? | |
+| 4 | Coalescing | Why did swapping two loop indices make it several times faster? | ✅ |
 | 5 | Tiled matmul | What is shared memory *for*? | |
 | 6 | Reduction | How do threads cooperate when the answer is one number? | |
 | 7 | Benchmark harness | How do I know a change helped? | |
@@ -106,7 +106,7 @@ def matmul(A, B, C):
     C[row, col] = total
 ```
 
-`cuda.grid(2)` returns `(x, y)` — x runs across, so it is the **column**. Unpacking it the other way round produces a transposed result that runs without error and looks entirely plausible.
+`cuda.grid(2)` returns `(x, y)` — x runs across, so it is the **column**. Unpacking it the other way round runs without error and, on a square matrix, still returns the *correct* answer — measured in piece 4, where the `row, col` kernel passes `allclose` and is simply 2.28x slower. This section originally claimed it produced a transposed result; that was asserted, not tested, and piece 4 disproved it. The real costs of the wrong unpacking are two: every access loses coalescing, and on a **non-square** `C` the grid stops covering the output — with `M=2048, N=1024` the launch spans only 1024 rows, so half of `C` is never written and nothing raises.
 
 **Two roundings, two guards.** The launch rounds up on both axes, so there are two independent tails of spare threads — one down the right edge, one along the bottom, and neither guard covers the other's tail. Guarding only the rows lets a thread compute `row=1, col=6` on a six-column matrix and write to `C[1][6]`. A matrix in memory is one contiguous line, so that address is `1*6 + 6 = 12`, which is also `C[2][0]`. The write lands inside the allocation, corrupts the first element of the next row, and raises nothing.
 
@@ -141,6 +141,91 @@ Arithmetic intensity is `2 flops / 8 bytes = 0.25 FLOP/byte` — every thread re
 **Caveat, stated rather than buried:** 7.01 ms is one run, not a median of many, and the roof comparison is against published T4 figures rather than measured ones. Both get fixed by the harness in piece 7 and the roofline in piece 8; until then this number is provisional.
 
 **What nearly went wrong.** The loop bound was first written as `range(len(row))`. `row` is a single integer — the answer to *where am I*, not *how big is the array* — so that is a `TypeError` at best and the wrong quantity in any case. The rule that came out of it: **inside a kernel, never derive a bound from an index.** Indices say where you are; `.shape` says how big the thing is. `K` is `A.shape[1]`, equivalently `B.shape[0]`, and the fact that those two are the same number is exactly what makes the multiplication legal.
+
+---
+
+## Piece 4 — Coalescing
+
+[`piece-04-coalescing.ipynb`](piece-04-coalescing.ipynb) · Colab T4, Numba CUDA
+
+Piece 3 was already coalesced — its kernel unpacks `col, row = cuda.grid(2)`, and its section above says why. So piece 4 is not a bug fix. **It is the control experiment for a claim piece 3 asserted and never measured:** that putting `x` on columns rather than rows is worth something, and specifically how much.
+
+That means typing the wrong kernel on purpose. `matmul1` is `matmul` with exactly one line different:
+
+```python
+row, col = cuda.grid(2)     # matmul  — the uncoalesced control
+col, row = cuda.grid(2)     # matmul1 — the coalesced version
+```
+
+Same arithmetic, same FLOP count, same result, verified identical against the NumPy reference.
+
+**What the swap does to addresses.** A row-major array is one line of bytes, so `addr(X[i, j]) = (i · ncols + j) · 4`. The **last** index steps 4 bytes; the **first** index jumps a whole row — 8192 bytes at 2048 float32. Within a warp the only thing that varies across lanes is `x`, because `k` is identical in all 32 lanes at any instant. So the question is simply *which index slot did `x` land in.*
+
+| | `A[row, k]` | `B[k, col]` | `C[row, col]` |
+|---|---|---|---|
+| `row, col` — `x` on **row** (first slot) | 8192 B — scattered | 0 B — broadcast | 8192 B — scattered |
+| `col, row` — `x` on **col** (last slot) | 0 B — broadcast | 4 B — coalesced | 4 B — coalesced |
+
+`A` is indexed `[row, k]` and `B` is `[k, col]` — `row` sits first, `col` sits last. All three accesses want `x` on `col`; putting it on `row` pays the row-jump twice.
+
+Memory ships in **32-byte sectors** (8 floats), and the bill is per sector fetched, not per byte used. Counting sectors per warp per `k`, with a 16×16 block:
+
+```
+row, col :  A = 16 scattered  +  B = 1 broadcast   =  17 sectors
+col, row :  A =  2 broadcast  +  B = 2 coalesced   =   4 sectors
+```
+
+**The number.**
+
+```
+2048³, block 16×16, median of 11 timed runs per kernel
+
+matmul   (row, col)    0.1889 s     90.9 GFLOP/s
+matmul1  (col, row)    0.0830 s    206.9 GFLOP/s
+                                     2.28x
+```
+
+Both kernels warmed once before timing, each writing to its own device buffer, both verified against the reference. Reproduced across two independent runs — 2.29x then 2.28x.
+
+Across sizes, same method:
+
+```
+size    base GF/s    coalesced GF/s    ratio
+ 256       38.8            94.3        2.43x
+ 512       43.9           118.9        2.71x
+ 768       96.4           261.5        2.71x
+1024       95.2           258.9        2.72x
+1536       82.7           252.5        3.05x
+2048       90.9           206.9        2.28x
+```
+
+256 and 512 are launch-overhead dominated and prove nothing. The honest plateau is 768–1536, where the coalesced kernel holds 252–261 GF/s. At 2048 it falls to 207 — a bigger working set, less of it resident, which is the same effect the bracket below describes and exactly what piece 5 attacks.
+
+**The prediction was 1.3x, and it was wrong. The interesting part is by how much and why.** Two models bracket it. Reuse across the `k` loop is only possible where stepping `k` stays inside a sector: in `A[row, k]`, `k` is the last index, so one fetch covers 8 consecutive `k`. In `B[k, col]`, `k` is the first index, so every step is a fresh sector and there is no reuse either way.
+
+```
+cache holds nothing:    17 / 4                      = 4.25x
+cache holds everything: (16/8 + 1) / (2/8 + 2)      = 1.33x
+measured                                              2.28x
+```
+
+2.28x sits between the brackets, nearer the no-reuse end, and there is a physical reason. Under `row, col`, a single 16×16 block has **16 different rows of `A` in flight at once** — each thread streaming its own row, 8 KB apiece, **128 KB of working set for `A` alone against a 64 KB L1**, with several blocks resident on the same SM competing for it. Sectors are evicted before all 8 `k`-steps consume them, so `A`'s effective divisor is somewhere between 1 and 8 rather than 8.
+
+The bracket is the artifact worth keeping: two models computable in advance, a measurement that lands between them, and a reason for where it landed. That is more useful than a prediction that happened to be right.
+
+**The float64 finding — a real bug, and not the bottleneck.** `inspect_types` showed the accumulator typed as float64, because `total = 0.0` in Python is a double and Numba took it at its word. On a T4, float64 throughput is a small fraction of float32. Changing it to `np.float32(0.0)` brought the PTX to `f64 ops: 0`, `f32 fma: 5`. Worth stating precisely: that fix was verified **structurally, in the PTX, not with a before-and-after benchmark** — its performance effect was never isolated. The finding is that the accumulator was wrong, not that fixing it explains the speed.
+
+**What nearly went wrong — the benchmark, not the kernel.** The first version of the timing cell reported ~2.2x too, and was worthless. Three defects, each of which alone would have invalidated it:
+
+- **No warm-up inside the size loop, and `matmul` was always launched first.** So the base kernel absorbed JIT and allocation cost at every size while the coalesced kernel always ran warm. That is not noise — it is a one-directional bias, and it pushes toward exactly the answer the experiment was hoping for.
+- **One timed run per size.** The results wobbled non-monotonically, which is the shape of noise rather than an effect.
+- **Both kernels writing the same buffer,** so the final `allclose` only ever graded the second one. A wrong kernel is often a fast kernel.
+
+A fourth was worse than any of them: an early markdown cell reported *"Measured Result: 2.15x"*, a number that appeared nowhere in any output, alongside a decision rule attributed to a ledger that has never contained it. It was deleted rather than corrected.
+
+**It also retires piece 3's number.** Piece 3 measured 38.3 GFLOP/s at 512³ from a single run and flagged it as provisional. The same coalesced kernel, at 512³, median of 11, runs at **118.9 GFLOP/s**. The caveat was right; it was provisional by roughly 3x. The two floating 2048³ figures for the uncoalesced kernel — 91.53 and 105.57, both single runs — are superseded by 90.9.
+
+**The rule that came out of it:** a benchmark with no warm-up, no median, and a shared output buffer will still print a plausible number, and the number will be flattering. Piece 7's harness exists so this is not re-derived by hand every time.
 
 ---
 
