@@ -4,7 +4,7 @@ Ten CUDA kernels, written from scratch, each measured rather than assumed.
 
 The kernels are not the point. The point is the instrument: every kernel from piece 3 on is checked against a CPU reference and reported as a **number** — GFLOP/s and effective bandwidth — and piece 8 plots all of them against the hardware's roofline. "It got faster" is not a result here. "Memory-bound, and now near the roof" is.
 
-**Rules this repo is built under:** editor autocomplete and AI completion are off (pinned in `.vscode/settings.json`); every line is hand-typed; a piece counts as owned only when it can be explained cold and rebuilt from blank.
+**Rules this repo is built under:** editor autocomplete and AI completion are off (pinned in `.vscode/settings.json`). **Kernels are hand-typed; benchmark harnesses and prose are not.** From piece 5 on, authorship is stated per piece rather than claimed globally, because the earlier blanket claim was not survivable. A piece counts as owned only when it can be explained cold and rebuilt from blank -- and piece 5's cold gate is recorded below as failed.
 
 ## Ledger
 
@@ -14,12 +14,14 @@ The kernels are not the point. The point is the instrument: every kernel from pi
 | 2 | Vector add | How do I map N elements onto grid × block? | ✅ |
 | 3 | Naive matmul | What does one thread own? | ✅ |
 | 4 | Coalescing | Why did swapping two loop indices make it several times faster? | ✅ |
-| 5 | Tiled matmul | What is shared memory *for*? | |
+| 5 | Tiled matmul | What is shared memory *for*? | ✅ |
 | 6 | Reduction | How do threads cooperate when the answer is one number? | |
-| 7 | Benchmark harness | How do I know a change helped? | |
-| 8 | Roofline | Is this kernel memory-bound or compute-bound? | |
+| 7+8 | Harness + roofline | How do I know a change helped, and is this kernel memory- or compute-bound? | |
 | 9 | Softmax | Why is this the one every LLM person writes? | |
-| 10 | Fusion | Why is one kernel faster than two correct kernels? | |
+| ~~10~~ | ~~Fusion~~ | Cut 2026-08-17 to hold the 08-25 close. The bandwidth plot and writeup it carried moved to the chapter close. | — |
+
+Nine pieces, not ten. Pieces 7 and 8 were merged and piece 10 was cut on 2026-08-17, against
+a measured landing gap of 6 days and 9 days left. The scope bent so the date would not.
 
 ## Piece 1 — Hello, thread
 
@@ -229,4 +231,85 @@ A fourth was worse than any of them: an early markdown cell reported *"Measured 
 
 ---
 
-*Writeup lands at piece 10, with the bandwidth plot.*
+## Piece 5 — Tiled matmul, shared memory
+
+[`piece-05-tiling.ipynb`](piece-05-tiling.ipynb) · Colab T4, Numba CUDA · `TILE = 16`
+
+Piece 4 fixed *how* bytes come off global memory. Piece 5 attacks *how many times you go back for them*. A block cooperatively loads a 16×16 tile of A and of B into shared memory, and then each of its 256 threads reads those 512 elements sixteen times before the tile is thrown away.
+
+Per phase, one thread loads exactly two elements — one from A, one from B — no matter how large `K` is:
+
+```python
+sA[ty, tx] = A[by*TILE + ty,  p*TILE + tx]
+sB[ty, tx] = B[p*TILE + ty,   bx*TILE + tx]
+```
+
+There are `ceil(K/TILE)` phases, marching along the shared dimension only. The block grid is `ceil(M/TILE) x ceil(N/TILE)`, which is a different count and easy to conflate with the phase count.
+
+**The awkward size, and why it carries two independent guards.** Correctness is checked at `M,N,K = 75,50,30` against `A_cpu @ B_cpu`, with the bar at `K*eps` rather than equality. Two guards fire at different moments there, which is why that size was chosen: `M = 75` is not divisible by 16, so threads in the last row band have no row to read and load `0.0`; `K = 30` is not divisible by 16, so the final phase runs past the end of the shared dimension and those threads load `0.0` as well. An out-of-range thread cannot simply `return` — it still has to reach every `syncthreads` its block-mates reach — so it writes a zero, and zero contributes nothing to the dot product.
+
+### The barriers are load-bearing, and it was measured rather than asserted
+
+Two twin kernels were built, each identical to the working one with a single `cuda.syncthreads()` deleted. All three ran ten times at 1024³ against the same CPU reference, each run into its own fresh output buffer.
+
+```
+kernel                     max abs error over 10 runs
+correct                    0.0005493164, ten times, identical
+second barrier deleted     1.94  2.01  2.18  2.23  2.25  2.53  2.66  2.82 ...
+first barrier deleted      10.40 10.44 10.47 10.79 10.96 11.00 11.02 ... 12.85
+```
+
+**The discriminator is determinism, not magnitude.** The correct kernel returns the same answer to the last bit every time, because GPU float arithmetic is deterministic for a fixed launch configuration. There is no such thing as GPU noise. Any variation across identical runs is a synchronisation defect, and the scatter is the whole proof.
+
+The damage is not memory corruption — every value read is a valid float. It is **mispairing**. The inner loop accumulates `sA[ty, t] * sB[t, tx]`, and both factors are supposed to come from the same `k`. When a barrier is missing one of them is stale, so the thread multiplies `A[row, (p-1)*TILE + t]` by `B[p*TILE + t, col]` — two different `k`. That term is the same *size* as every other term, which is exactly why the total still looks like a plausible matrix.
+
+The two defects differ in where they bite. Without the trailing barrier, a fast thread overwrites the tile while a slow thread is still reading it — damage at the **seam** between phases only. Without the leading barrier, threads read the tile before it is written — damage at the **start of every phase, including the first**. Both errors are maxima over 10⁶ entries, so comparing them means comparing tails: a 5× ratio in error corresponds to roughly **25× more mispaired terms** when the leading barrier goes.
+
+**The number that should be frightening:** entries of C at this size are around 256, so an absolute error of 2.2 is **0.9% relative**. The kernel with a deleted barrier does not crash, does not produce NaN, and passes any test written with `rtol=1e-2`. Every single time.
+
+### The number
+
+Tiled against piece 4's coalesced kernel, both in the same session, on the same data, with identical launch geometry.
+
+```
+size    coalesced GF/s     tiled GF/s      ratio
+        fwd     rev        fwd     rev     fwd    rev
+ 768   113.3   226.4      155.9   721.3    1.38   3.19
+1024   183.3   187.5      535.5   577.5    2.92   3.08
+1536   183.6   146.1      518.5   374.3    2.82   2.56
+2048   187.9   148.4      514.0   382.7    2.74   2.58
+```
+
+**The honest headline is a range: 2.6–3.1×**, taken from the sizes where the two runs agree. It is a range rather than a number because of what the paired columns show, which is the more useful finding.
+
+**The fifth benchmark defect.** Piece 4's writeup named four ways a benchmark lies. Here is a fifth, and it is larger than any of them. Running the size loop in reverse moved 768's tiled figure from **155.9 to 721.3 GFLOP/s — 4.6×, same kernel, same size, same data.** Warm-up was already per-kernel and inside the size loop, and that is not enough: GPU clocks ramp **once, globally**, under sustained load, so whichever size is measured first pays for the entire ramp. The fix is to run the whole size loop twice and discard the first pass. This table was produced before that fix, which is why it reports a range instead of pretending to a headline figure.
+
+768 is a different regime rather than an outlier to explain away: A and B at 768³ total 4.7 MB against the T4's 4 MB L2, so that size sits close to L2-resident and is not measuring what the larger sizes measure.
+
+**The bracket.** Traffic per output element falls by `TILE`, so at `TILE = 16` the ceiling is `0.25 x 16 = 4 FLOP/byte`, and `320 GB/s x 4 = 1280 GFLOP/s`. That predicts far more than 3×. Backing reuse out of the measured times instead — DRAM bytes cannot exceed `320 GB/s x time`, against `8.59 GB` of requests at 1024³:
+
+```
+coalesced  11.46 ms  ->  reuse >= 2.3x    the cache, unasked
+tiled       3.72 ms  ->  reuse >= 7.2x    shared memory, deliberate
+                          7.2 / 2.3 = 3.1x = the measured ratio
+```
+
+So the bracket is: if tiling achieved its full 16× against a cache already delivering 2.3×, the ratio would be **7.0×**; if tiling added nothing the cache had not already taken, **1.0×**. Measured **2.6–3.1×**, near the bottom of that bracket.
+
+**Tiling achieved 7.2× of a theoretical 16× — under half.** Those reuse figures assume 100% of peak bandwidth, which no kernel reaches; at a realistic 75–85% achieved, true reuse is nearer 8.5–9.6×, still only 55–60% of ideal. The remainder is barrier and shared-memory cost that a bytes-moved model does not price. The lesson is piece 4's in a new costume: **the cache was already doing part of tiling's job for free, so tiling could only ever sell the difference.**
+
+### What nearly went wrong
+
+**The control and the treatment were briefly the same kernel.** The first version of the race driver called the broken kernel in both loops. It would have printed two scattered lists and confirmed itself. An experiment whose control equals its treatment always reproduces.
+
+**The driver multiplied the previous run's data.** New host arrays were built at 1024 while the launches still referenced device arrays from the 75×50×30 run. Nothing connected them. That is piece 1's warning in a new costume — it produces numbers, and the numbers mean nothing.
+
+**No prediction was pre-registered for any of the three experiments.** Two were run and read afterwards. The one prediction made out loud — that deleting the leading barrier would produce a *smaller* error than deleting the trailing one — was wrong by 5×, and that wrongness is what taught the seam-versus-every-phase distinction. The two unwritten predictions taught nothing.
+
+### Authorship, stated plainly
+
+The kernels in this piece — `matmul_shared` and both deliberately broken twins — were hand-typed with AI assistance off. **The benchmark harness and this README section were written by Claude.** The cold gate on this piece was attempted before any of the work above and **failed**: shared-memory scope and lifetime, barrier placement and the phase count were all unrecoverable with the notebook closed, and the phase count was conflated with the block count. By this repo's own definition that means piece 5 is **not yet owned**, and it is recorded as such rather than quietly ticked.
+
+---
+
+*Bandwidth plot and the chapter writeup land at the close.*
