@@ -8,17 +8,17 @@ The kernels are not the point. The point is the instrument: every kernel from pi
 
 ## Ledger
 
-| # | Piece | Question it answers | Status |
-|---|---|---|---|
-| 1 | Hello, thread | Where does my code physically run? | ✅ |
-| 2 | Vector add | How do I map N elements onto grid × block? | ✅ |
-| 3 | Naive matmul | What does one thread own? | ✅ |
-| 4 | Coalescing | Why did swapping two loop indices make it several times faster? | ✅ |
-| 5 | Tiled matmul | What is shared memory *for*? | ✅ |
-| 6 | Reduction | How do threads cooperate when the answer is one number? | |
-| 7+8 | Harness + roofline | How do I know a change helped, and is this kernel memory- or compute-bound? | |
-| 9 | Softmax | Why is this the one every LLM person writes? | |
-| ~~10~~ | ~~Fusion~~ | Cut 2026-08-17 to hold the 08-25 close. The bandwidth plot and writeup it carried moved to the chapter close. | — |
+| # | Piece | Tier | Question it answers | Status |
+|---|---|---|---|---|
+| 1 | Hello, thread | — | Where does my code physically run? | ✅ |
+| 2 | Vector add | — | How do I map N elements onto grid × block? | ✅ |
+| 3 | Naive matmul | — | What does one thread own? | ✅ |
+| 4 | Coalescing | — | Why did swapping two loop indices make it several times faster? | ✅ |
+| 5 | Tiled matmul | — | What is shared memory *for*? | built, **cold gate RED 2026-08-18 — not owned** |
+| 6 | Reduction | 3 | How do threads cooperate when the answer is one number? | |
+| 7+8 | Harness + roofline | — | How do I know a change helped, and is this kernel memory- or compute-bound? | |
+| 9 | Softmax | — | Why is this the one every LLM person writes? | |
+| ~~10~~ | ~~Fusion~~ | — | Cut 2026-08-17 to hold the 08-25 close. The bandwidth plot and writeup it carried moved to the chapter close. | — |
 
 Nine pieces, not ten. Pieces 7 and 8 were merged and piece 10 was cut on 2026-08-17, against
 a measured landing gap of 6 days and 9 days left. The scope bent so the date would not.
