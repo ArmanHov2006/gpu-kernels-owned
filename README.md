@@ -15,7 +15,7 @@ The kernels are not the point. The point is the instrument: every kernel from pi
 | 3 | Naive matmul | — | What does one thread own? | ✅ |
 | 4 | Coalescing | — | Why did swapping two loop indices make it several times faster? | cold gate **green** 2026-08-21 — thin: only two areas tested (the bracket, the L1/working-set number). Re-test owed on reuse asymmetry, the float64 accumulator finding, and the benchmark defects. |
 | 5 | Tiled matmul | — | What is shared memory *for*? | cold gate RED 2026-08-18; re-gated yellow 2026-08-22, green same day after a break. **Owned.** |
-| 6 | Reduction | 3 | How do threads cooperate when the answer is one number? | built and measured — 0.368 ms, 182 GB/s, 57% of wire. Executed notebook still only in Colab; the committed copy has no outputs. Gate not taken |
+| 6 | Reduction | 3 | How do threads cooperate when the answer is one number? | built and measured — 0.322 ms median (of 3 runs: 0.312/0.334/0.322), 208.5 GB/s, 65% of wire, 1.53x the 0.21ms bracket. Notebook now committed with real outputs. Gate not taken |
 | 7 | Benchmark harness | — | How do I know a change actually helped? | built, sanity-checked against piece 4's `matmul1` at 512³ (2.923 ms cold, 1.702/1.699 ms warm vs 2.26 ms archived — explained by piece 4's own clock-ramp finding). Gate not taken |
 | 8 | Roofline | — | Is this kernel memory- or compute-bound? | not started — split off from piece 7 on 2026-08-21, too much for one sitting |
 | 9 | Softmax | — | Why is this the one every LLM person writes? | |
