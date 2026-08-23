@@ -11,17 +11,25 @@ The kernels are not the point. The point is the instrument: every kernel from pi
 | # | Piece | Tier | Question it answers | Status |
 |---|---|---|---|---|
 | 1 | Hello, thread | — | Where does my code physically run? | ✅ |
-| 2 | Vector add | — | How do I map N elements onto grid × block? | ✅ |
+| 2 | Vector add | — | How do I map N elements onto grid × block? | cold gate RED 2026-08-06; yellow 2026-08-20 (not cold — taken after a re-read); re-gated **green** 2026-08-20 with the page shut. **Owned.** |
 | 3 | Naive matmul | — | What does one thread own? | ✅ |
-| 4 | Coalescing | — | Why did swapping two loop indices make it several times faster? | ✅ |
+| 4 | Coalescing | — | Why did swapping two loop indices make it several times faster? | cold gate **green** 2026-08-21 — thin: only two areas tested (the bracket, the L1/working-set number). Re-test owed on reuse asymmetry, the float64 accumulator finding, and the benchmark defects. |
 | 5 | Tiled matmul | — | What is shared memory *for*? | built, **cold gate RED 2026-08-18 — not owned** |
-| 6 | Reduction | 3 | How do threads cooperate when the answer is one number? | |
-| 7+8 | Harness + roofline | — | How do I know a change helped, and is this kernel memory- or compute-bound? | |
+| 6 | Reduction | 3 | How do threads cooperate when the answer is one number? | built and measured — 0.368 ms, 182 GB/s, 57% of wire. Executed notebook still only in Colab; the committed copy has no outputs. Gate not taken |
+| 7 | Benchmark harness | — | How do I know a change actually helped? | built, sanity-checked against piece 4's `matmul1` at 512³ (2.923 ms cold, 1.702/1.699 ms warm vs 2.26 ms archived — explained by piece 4's own clock-ramp finding). Gate not taken |
+| 8 | Roofline | — | Is this kernel memory- or compute-bound? | not started — split off from piece 7 on 2026-08-21, too much for one sitting |
 | 9 | Softmax | — | Why is this the one every LLM person writes? | |
 | ~~10~~ | ~~Fusion~~ | — | Cut 2026-08-17 to hold the 08-25 close. The bandwidth plot and writeup it carried moved to the chapter close. | — |
 
 Nine pieces, not ten. Pieces 7 and 8 were merged and piece 10 was cut on 2026-08-17, against
-a measured landing gap of 6 days and 9 days left. The scope bent so the date would not.
+a measured landing gap of 6 days and 9 days left. The scope bent so the date would not. Piece 7
+and 8 were then split back apart on 2026-08-21 — the merge held on paper longer than it held in
+practice; nothing else about the 08-25 close changed.
+
+This table summarises; `grades.jsonl` decides. Every cold-gate verdict is written there, one
+line per gate, by `.claude/routines/board/grade.py` — never edited by hand. When the table and
+the JSONL disagree, the JSONL is the fact and the table is the thing that's wrong, not the other
+way round.
 
 ## Piece 1 — Hello, thread
 

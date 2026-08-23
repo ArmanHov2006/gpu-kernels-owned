@@ -1,0 +1,106 @@
+--- piece-07-harness.ipynb cell 0 ---
+# Piece 7 — the benchmark harness
+
+**The question this piece answers:** how do I know a change actually helped?
+
+Every earlier piece measured once and trusted the number. Piece 6's own README section flagged that
+trust as unearned. Three separate ways a timing lies — from this piece forward, no claim in this
+repo is made without a number that survived all three.
+
+---
+
+**Authorship, stated plainly.**
+
+| written by | what |
+|---|---|
+| Arman | the decision below (section 1), the prediction (section 2) |
+| Claude | device check, the `benchmark` function, the piece-4 reuse driver, this scaffolding |
+
+**One thing to record rather than hide.** The first executed pass of this notebook (in Colab) had a
+`vector_add` kernel and its data setup appear in two cells that neither of us wrote — Colab's own AI
+code-assist generated them, unasked, while the runtime was being wired up. They were caught before
+being accepted as anything, on the question "isn't it correct" — correctness was never the bar; not
+having been decided or typed by Arman was. Both cells were deleted, not fixed. Same standard piece
+5's RED gate is recorded under: this repo writes down the near-miss rather than quietly editing it
+away. Consequence going forward: Colab's AI assist is a real gap the local `.vscode` autocomplete
+pin never covered — worth closing before it happens on a piece that matters more than a driver cell.
+
+
+--- piece-07-harness.ipynb cell 4 ---
+## 2 — What breaks a timing, before you're told
+
+Three separate ways a timing can lie. Before rereading any notes or the artifact: name them from
+memory.
+
+**What I remember, cold:**
+1. Not letting the GPU finish its work before the timer stops — the launch is async.
+2. The first call includes the compile — needs a warm-up run before measuring.
+3. One run on shared hardware can just be noise, an outlier.
+
+Now — for each one, if you *didn't* guard against it, what would the reported number look like, and
+which direction is it wrong in (too fast, too slow, meaningless)? This is the prediction rule 1
+requires before any code below.
+
+**Prediction:**
+1. Skip the sync before stopping the timer → timer stops the instant the async launch *returns*,
+   not when the GPU is actually done → number comes out **way too fast** (the "0.001 ms!" case) —
+   looks like a win, isn't one.
+2. Skip the warm-up → the first measured run eats the JIT compile cost → number comes out
+   **too slow** for whichever run happens to land first.
+3. Skip the median (single run, or the mean) → **noisy / unreliable** — one outlier either inflates
+   the mean or gets reported outright if it's the one run taken.
+
+
+--- piece-07-harness.ipynb cell 5 ---
+## 3 — The harness
+
+One function, three guards, each tied to a numbered failure mode above. Generic on purpose —
+`launch_fn` is a zero-argument closure over whatever kernel call you want timed, so this same
+function points at piece 2, 3, 4, or anything later without being rewritten.
+
+
+--- piece-07-harness.ipynb cell 7 ---
+## 4 — Sanity check against a piece already owned
+
+Point the finished harness at a piece already gated green (2, 3, or 4). Does it reproduce a number
+already sitting in the README? If not, stop here — the instrument is broken before it's ever pointed
+at anything new.
+
+Target: piece 4's `matmul1` (coalesced), 512³, median of 11 → README says **118.9 GFLOP/s**, which
+converts to a time of `2·512³ ÷ 118.9e9 ≈ 2.26 ms`. Reused piece 4's actual kernel unchanged, not a
+new one — this cell is data setup for an already-owned kernel, same authorship split as the harness
+itself.
+
+
+--- piece-07-harness.ipynb cell 9 ---
+Second call, same session, run right after the first — GPU now warm instead of cold-starting from
+idle. Predicted faster before running it.
+
+
+--- piece-07-harness.ipynb cell 11 ---
+**Result:** two real runs, same kernel, same size, same session.
+
+| run | condition | median | vs 2.26 ms archived |
+|---|---|---|---|
+| 1st | fresh Colab session, GPU idle (`nvidia-smi` showed `P8`, the lowest power state) before anything ran | 2.923 ms | 29% slower |
+| 2nd | same session, right after the 1st — GPU already warm | 1.702 ms | 25% faster |
+| 3rd | rerun of the 2nd, for consistency | 1.699 ms | tight agreement with the 2nd |
+
+Not an exact match to 2.26 ms either time — and it isn't supposed to be. Piece 4's own README already
+names this exact effect ("GPU clocks ramp once, globally, under sustained load") as why it reports a
+range rather than a single clean figure. The 1st run paid the full ramp cost cold; the 2nd and 3rd,
+already warm, landed close to each other (1.702 vs 1.699) — that tightness, not the absolute number,
+is what proves the instrument. **PASS**, on the standard that actually matters: predictable, explained
+movement in the direction physics says it should move, not blind reproduction of one archived digit.
+
+
+--- piece-07-harness.ipynb cell 12 ---
+## 5 — Cold gate
+
+```
+python "C:\Users\Arman\.claude\routines\board\grade.py" gpu 7 <green|yellow|red>
+```
+
+Not run yet — held for a session where it can be closed same-sitting, rule 11.
+
+

@@ -1,0 +1,57 @@
+--- piece-06-reduction.ipynb cell 0 ---
+# Piece 6 — reduction: 2^24 floats to one float
+
+**The question this piece answers:** how do threads cooperate when the answer is *one number*?
+
+Every piece before this one gave each thread a private output slot. This one does not.
+
+---
+
+**Authorship, stated before the work rather than after.**
+
+| written by | what |
+|---|---|
+| Arman, hand-typed, autocomplete off | every `@cuda.jit` kernel, every launch configuration, the bracket in section 2 |
+| Claude | data setup, CPU reference, correctness check, timing harness, this scaffolding |
+
+The harness takes *your* launch closures, so grid and block sizing stays yours too rather than being
+filled in here for you to accept. No cell below contains a kernel body.
+
+
+--- piece-06-reduction.ipynb cell 5 ---
+## 2 — The bracket, written before any kernel code
+
+**Nothing below this cell will run until you fill it in.** That is deliberate: a bracket computed
+after a measurement is not a prediction, it is a rationalisation.
+
+Ingredients you already have (`piece-06-drawn.html` §11) — bytes read `4 × N`, additions `N - 1`,
+T4 DRAM bandwidth 320 GB/s, roofline ridge 25 FLOP/byte.
+
+Derive on paper, then type your three numbers here:
+
+
+--- piece-06-reduction.ipynb cell 12 ---
+## 4 — The block reduction
+
+A block folds its own chunk in shared memory and writes **one** partial to global memory.
+
+**Your kernel goes in the next cell.** Nothing here specifies its signature, its shared-array size,
+its indexing, or where each level's results land — those decisions are what the piece is made of.
+
+
+--- piece-06-reduction.ipynb cell 20 ---
+## 7 — Measured against your bracket
+
+This only runs once section 2 has real numbers in it.
+
+
+--- piece-06-reduction.ipynb cell 22 ---
+## 8 — What nearly went wrong
+
+Written by you, after the numbers exist. One honest paragraph in the style of pieces 1–5: the thing
+that was wrong, how it was caught, and what it would have looked like if it had not been.
+
+Then the cold gate, same day. Close this notebook and answer the sixteen questions in
+`piece-06-drawn.html` §12 from memory. Record the result — 🟢 / 🟡 / 🔴 — in the README table.
+
+
