@@ -4,7 +4,7 @@ Ten CUDA kernels, written from scratch, each measured rather than assumed.
 
 The kernels are not the point. The point is the instrument: every kernel from piece 3 on is checked against a CPU reference and reported as a **number** — GFLOP/s and effective bandwidth — and piece 8 plots all of them against the hardware's roofline. "It got faster" is not a result here. "Memory-bound, and now near the roof" is.
 
-**Rules this repo is built under:** editor autocomplete and AI completion are off (pinned in `.vscode/settings.json`). **Kernels are hand-typed; benchmark harnesses and prose are not.** From piece 5 on, authorship is stated per piece rather than claimed globally, because the earlier blanket claim was not survivable. A piece counts as owned only when it can be explained cold and rebuilt from blank -- and piece 5's cold gate is recorded below as failed.
+**Rules this repo is built under:** editor autocomplete and AI completion are off (pinned in `.vscode/settings.json`). **Kernels are hand-typed; benchmark harnesses and prose are not.** From piece 5 on, authorship is stated per piece rather than claimed globally, because the earlier blanket claim was not survivable. A piece counts as owned only when it can be explained cold and rebuilt from blank -- piece 5's first cold gate failed 08-18 and is recorded below; the 08-22 re-gate is what carries the piece.
 
 ## Ledger
 
@@ -14,7 +14,7 @@ The kernels are not the point. The point is the instrument: every kernel from pi
 | 2 | Vector add | — | How do I map N elements onto grid × block? | cold gate RED 2026-08-06; yellow 2026-08-20 (not cold — taken after a re-read); re-gated **green** 2026-08-20 with the page shut. **Owned.** |
 | 3 | Naive matmul | — | What does one thread own? | ✅ |
 | 4 | Coalescing | — | Why did swapping two loop indices make it several times faster? | cold gate **green** 2026-08-21 — thin: only two areas tested (the bracket, the L1/working-set number). Re-test owed on reuse asymmetry, the float64 accumulator finding, and the benchmark defects. |
-| 5 | Tiled matmul | — | What is shared memory *for*? | built, **cold gate RED 2026-08-18 — not owned** |
+| 5 | Tiled matmul | — | What is shared memory *for*? | cold gate RED 2026-08-18; re-gated yellow 2026-08-22, green same day after a break. **Owned.** |
 | 6 | Reduction | 3 | How do threads cooperate when the answer is one number? | built and measured — 0.368 ms, 182 GB/s, 57% of wire. Executed notebook still only in Colab; the committed copy has no outputs. Gate not taken |
 | 7 | Benchmark harness | — | How do I know a change actually helped? | built, sanity-checked against piece 4's `matmul1` at 512³ (2.923 ms cold, 1.702/1.699 ms warm vs 2.26 ms archived — explained by piece 4's own clock-ramp finding). Gate not taken |
 | 8 | Roofline | — | Is this kernel memory- or compute-bound? | not started — split off from piece 7 on 2026-08-21, too much for one sitting |
