@@ -1,8 +1,27 @@
 # gpu-kernels-owned
 
-Ten CUDA kernels, written from scratch, each measured rather than assumed.
+> **FROZEN 2026-09-01.** Paused deliberately, not abandoned.
+>
+> Five kernels were built, each verified against a CPU reference and reported as a
+> number. The lane was stopped after checking what the roles being applied to
+> actually ask for: the CUDA requirement turned out to be a *Bonus* line on a
+> Machine Learning requisition, not a requirement on the Software Engineer roles
+> in scope. Reopen condition: a posting actively being applied to lists CUDA as
+> **required**. Nothing else.
+>
+> What was built: 1000/1000 verified on vector add - 38.3 GFLOP/s naive matmul -
+> 2.28x at 2048^3 from coalescing alone - 2.6-3.1x again from tiling - a block
+> reduction at 0.322 ms median, 208.5 GB/s, 65% of theoretical bandwidth.
+>
+> The more transferable result is not a kernel. It is the five specific ways a
+> benchmark lies, all five of which were found in this repo's own harness and are
+> written up per piece below.
+>
+> Pieces 8 (roofline) and 9 (softmax) were never started. The ledger below says so.
 
-The kernels are not the point. The point is the instrument: every kernel from piece 3 on is checked against a CPU reference and reported as a **number** — GFLOP/s and effective bandwidth — and piece 8 plots all of them against the hardware's roofline. "It got faster" is not a result here. "Memory-bound, and now near the roof" is.
+Five CUDA kernels, written from scratch, each measured rather than assumed.
+
+The kernels are not the point. The point is the instrument: every kernel from piece 3 on is checked against a CPU reference and reported as a **number** — GFLOP/s and effective bandwidth — Piece 8 was to plot all of them against the hardware's roofline; it was never started. "It got faster" is not a result here. "Memory-bound, and now near the roof" is.
 
 **Rules this repo is built under:** editor autocomplete and AI completion are pinned off in `.vscode/settings.json` -- but every piece in this repo was built in Colab, where that pin does not apply and the completion toggle could not be turned off. Piece 7 records the consequence: Colab's AI assist generated a kernel and its data setup unasked, and the cells were deleted rather than fixed. The gap was written down on 2026-08-21 and left open. **Corrected 2026-08-26 -- the rule is now vehicle-independent: kernel bodies are handwritten on paper first, then transcribed.** Paper has no autocomplete, so the rule holds whatever editor the work happens in. **Kernels are hand-typed; benchmark harnesses and prose are not.** From piece 5 on, authorship is stated per piece rather than claimed globally, because the earlier blanket claim was not survivable. A piece counts as owned only when it can be explained cold and rebuilt from blank -- piece 5's first cold gate failed 08-18 and is recorded below; the 08-22 re-gate is what carries the piece.
 
