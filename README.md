@@ -1,13 +1,9 @@
 # gpu-kernels-owned
 
-> **FROZEN 2026-09-01.** Paused deliberately, not abandoned.
+> **FROZEN 2026-09-01.** This project is frozen and not complete.
 >
 > Five kernels were built, each verified against a CPU reference and reported as a
-> number. The lane was stopped after checking what the roles being applied to
-> actually ask for: the CUDA requirement turned out to be a *Bonus* line on a
-> Machine Learning requisition, not a requirement on the Software Engineer roles
-> in scope. Reopen condition: a posting actively being applied to lists CUDA as
-> **required**. Nothing else.
+> number.
 >
 > What was built: 1000/1000 verified on vector add - 38.3 GFLOP/s naive matmul -
 > 2.28x at 2048^3 from coalescing alone - 2.6-3.1x again from tiling - a block
@@ -19,11 +15,11 @@
 >
 > Pieces 8 (roofline) and 9 (softmax) were never started. The ledger below says so.
 
-Five CUDA kernels, written from scratch, each measured rather than assumed.
+Five CUDA kernels, each measured rather than assumed.
 
 The kernels are not the point. The point is the instrument: every kernel from piece 3 on is checked against a CPU reference and reported as a **number** — GFLOP/s and effective bandwidth — Piece 8 was to plot all of them against the hardware's roofline; it was never started. "It got faster" is not a result here. "Memory-bound, and now near the roof" is.
 
-**Rules this repo is built under:** editor autocomplete and AI completion are pinned off in `.vscode/settings.json` -- but every piece in this repo was built in Colab, where that pin does not apply and the completion toggle could not be turned off. Piece 7 records the consequence: Colab's AI assist generated a kernel and its data setup unasked, and the cells were deleted rather than fixed. The gap was written down on 2026-08-21 and left open. **Corrected 2026-08-26 -- the rule is now vehicle-independent: kernel bodies are handwritten on paper first, then transcribed.** Paper has no autocomplete, so the rule holds whatever editor the work happens in. **Kernels are hand-typed; benchmark harnesses and prose are not.** From piece 5 on, authorship is stated per piece rather than claimed globally, because the earlier blanket claim was not survivable. A piece counts as owned only when it can be explained cold and rebuilt from blank -- piece 5's first cold gate failed 08-18 and is recorded below; the 08-22 re-gate is what carries the piece.
+**How this repo was built:** every piece was built in Colab, where the AI completion toggle could not be turned off. Piece 7 records a case where Colab's AI assist generated a kernel and its data setup unasked, and the cells were deleted rather than fixed. The benchmark harnesses were written by Claude; from piece 5 on, each piece says which parts. A piece counts as owned only when it can be explained cold and rebuilt from blank -- piece 5's first cold gate failed 08-18 and is recorded below; the 08-22 re-gate is what carries the piece.
 
 ## Ledger
 
@@ -44,11 +40,6 @@ Nine pieces, not ten. Pieces 7 and 8 were merged and piece 10 was cut on 2026-08
 a measured landing gap of 6 days and 9 days left. The scope bent so the date would not. Piece 7
 and 8 were then split back apart on 2026-08-21 — the merge held on paper longer than it held in
 practice; nothing else about the 08-25 close changed.
-
-This table summarises; `grades.jsonl` decides. Every cold-gate verdict is written there, one
-line per gate, by `.claude/routines/board/grade.py` — never edited by hand. When the table and
-the JSONL disagree, the JSONL is the fact and the table is the thing that's wrong, not the other
-way round.
 
 ## Piece 1 — Hello, thread
 
@@ -114,7 +105,7 @@ Piece 1's near-miss was a *correctness* warning — an uninitialised variable th
 
 That gap is the entire subject of pieces 7 and 8. "It worked" and "it used the hardware" are different claims, and only one of them is a number.
 
-**Why Numba and not CUDA C.** This piece was originally specified in CUDA C, and the C itself turned out to be the blocker — types in front of variables, manual `cudaMalloc`/`cudaMemcpy` bookkeeping, `printf` format strings — none of which is a GPU idea. Numba keeps every concept that matters identical: threads, blocks, grids, the global index, the guard, explicit device allocation, and copy-over/copy-back are all still here and still written by hand. What it removes is a language prerequisite that was costing time without teaching anything about the machine.
+**Why Numba and not CUDA C.** This piece was originally specified in CUDA C, and the C itself turned out to be the blocker — types in front of variables, manual `cudaMalloc`/`cudaMemcpy` bookkeeping, `printf` format strings — none of which is a GPU idea. Numba keeps every concept that matters identical: threads, blocks, grids, the global index, the guard, explicit device allocation, and copy-over/copy-back are all still here and still written out explicitly. What it removes is a language prerequisite that was costing time without teaching anything about the machine.
 
 ---
 
@@ -335,7 +326,7 @@ So the bracket is: if tiling achieved its full 16× against a cache already deli
 
 ### Authorship, stated plainly
 
-The kernels in this piece — `matmul_shared` and both deliberately broken twins — were hand-typed with AI assistance off. **The benchmark harness and this README section were written by Claude.** The cold gate on this piece was attempted before any of the work above and **failed**: shared-memory scope and lifetime, barrier placement and the phase count were all unrecoverable with the notebook closed, and the phase count was conflated with the block count. By this repo's own definition that means piece 5 is **not yet owned**, and it is recorded as such rather than quietly ticked.
+**The benchmark harness and this README section were written by Claude.** The cold gate on this piece was attempted before any of the work above and **failed**: shared-memory scope and lifetime, barrier placement and the phase count were all unrecoverable with the notebook closed, and the phase count was conflated with the block count. By this repo's own definition that means piece 5 is **not yet owned**, and it is recorded as such rather than quietly ticked.
 
 ---
 
